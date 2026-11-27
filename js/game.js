@@ -357,9 +357,88 @@ const GameBridge = {
     if (event.key === ' ') this.held.delete(32);
   },
 
+  isTouchDevice() {
+    if (new URLSearchParams(window.location.search).has('touch')) return true;
+    const coarse = window.matchMedia('(pointer: coarse)').matches;
+    const narrow = window.innerWidth <= 1100;
+    return coarse || ((navigator.maxTouchPoints || 0) > 0 && narrow);
+  },
+
+  touchBinding(action) {
+    const bindings = {
+      'w': { key: 'w', repeat: 170 },
+      'a': { key: 'a', repeat: 170 },
+      's': { key: 's', repeat: 170 },
+      'd': { key: 'd', repeat: 170 },
+      'attack-up':    { key: 'ArrowUp', repeat: 300 },
+      'attack-down':  { key: 'ArrowDown', repeat: 300 },
+      'attack-left':  { key: 'ArrowLeft', repeat: 300 },
+      'attack-right': { key: 'ArrowRight', repeat: 300 },
+      'block':     { key: ' ' },
+      'enter':     { key: 'Enter' },
+      'inventory': { key: 'i' },
+      'pause':     { key: 'Tab' }
+    };
+    return bindings[action] || null;
+  },
+
+  touchPress(binding, isRepeat) {
+    if (!binding) return;
+    this.onKeyDown({ key: binding.key, repeat: !!isRepeat, preventDefault() {} });
+  },
+
+  touchRelease(binding) {
+    if (!binding) return;
+    this.onKeyUp({ key: binding.key, preventDefault() {} });
+  },
+
+  initTouchControls() {
+    if (this.isTouchDevice()) document.body.classList.add('touch-mode');
+
+    document.querySelectorAll('#touchControls [data-touch]').forEach((button) => {
+      const binding = this.touchBinding(button.dataset.touch);
+      if (!binding) return;
+      let repeatTimer = null;
+
+      const start = (event) => {
+        event.preventDefault();
+        if (button.dataset.pressed === '1') return;
+        button.dataset.pressed = '1';
+        button.classList.add('pressed');
+        if (event.pointerId !== undefined) {
+          try { button.setPointerCapture(event.pointerId); } catch (error) {}
+        }
+        this.touchPress(binding, false);
+        if (binding.repeat) {
+          repeatTimer = window.setInterval(() => this.touchPress(binding, true), binding.repeat);
+        }
+      };
+
+      const end = (event) => {
+        event.preventDefault();
+        if (button.dataset.pressed !== '1') return;
+        delete button.dataset.pressed;
+        button.classList.remove('pressed');
+        if (repeatTimer !== null) {
+          window.clearInterval(repeatTimer);
+          repeatTimer = null;
+        }
+        this.touchRelease(binding);
+      };
+
+      button.addEventListener('pointerdown', start, { passive: false });
+      button.addEventListener('pointerup', end);
+      button.addEventListener('pointercancel', end);
+      button.addEventListener('lostpointercapture', end);
+      button.addEventListener('contextmenu', (event) => event.preventDefault());
+      button.addEventListener('click', (event) => event.preventDefault());
+    });
+  },
+
   showEndScreen() {
     if (this.ended) return;
     this.ended = true;
+    document.body.classList.remove('game-started');
     Audio.pauseAll();
 
     const overlay = document.getElementById('overlay');
@@ -380,6 +459,7 @@ const GameBridge = {
 
   init() {
     Screen.init();
+    this.initTouchControls();
 
     window.addEventListener('keydown', (event) => this.onKeyDown(event), { passive: false });
     window.addEventListener('keyup', (event) => this.onKeyUp(event));
@@ -406,6 +486,7 @@ const GameBridge = {
       Audio.init();
       Audio.resume();
       this.started = true;
+      document.body.classList.add('game-started');
       overlay.classList.add('hidden');
       document.getElementById('screen').focus();
     });

@@ -2,7 +2,7 @@
 <html lang="cs">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#05060a">
   <title>VOKova jeskyně</title>
   <link rel="stylesheet" href="css/style.css">
@@ -37,7 +37,32 @@
 
         <p id="status" class="status">Stahuji hru…</p>
       </div>
-      <p class="hint">Pro nejlepší zážitek doporučuji celou obrazovku (⛶ vpravo nahoře).</p>
+      <p class="hint">Pro nejlepší zážitek doporučuji celou obrazovku (⛶ vpravo nahoře).<br>Na telefonu se po spuštění zobrazí dotyková tlačítka.</p>
+    </div>
+  </div>
+
+  <div id="touchControls" aria-hidden="true">
+    <div class="touch-pad">
+      <span class="touch-label">POHYB</span>
+      <button type="button" class="touch-btn touch-up"    data-touch="w" aria-label="Pohyb nahoru">▲</button>
+      <button type="button" class="touch-btn touch-left"  data-touch="a" aria-label="Pohyb vlevo">◀</button>
+      <button type="button" class="touch-btn touch-down"  data-touch="s" aria-label="Pohyb dolů">▼</button>
+      <button type="button" class="touch-btn touch-right" data-touch="d" aria-label="Pohyb vpravo">▶</button>
+    </div>
+
+    <div class="touch-actions">
+      <button type="button" class="touch-btn touch-text" data-touch="block" aria-label="Držet obranu">BLOK</button>
+      <button type="button" class="touch-btn touch-text" data-touch="enter" aria-label="Potvrdit">OK</button>
+      <button type="button" class="touch-btn touch-text" data-touch="inventory" aria-label="Inventář">I</button>
+      <button type="button" class="touch-btn touch-text" data-touch="pause" aria-label="Pauza">TAB</button>
+    </div>
+
+    <div class="touch-pad">
+      <span class="touch-label">ÚTOK</span>
+      <button type="button" class="touch-btn touch-up"    data-touch="attack-up" aria-label="Útok nahoru">↑</button>
+      <button type="button" class="touch-btn touch-left"  data-touch="attack-left" aria-label="Útok vlevo">←</button>
+      <button type="button" class="touch-btn touch-down"  data-touch="attack-down" aria-label="Útok dolů">↓</button>
+      <button type="button" class="touch-btn touch-right" data-touch="attack-right" aria-label="Útok vpravo">→</button>
     </div>
   </div>
 
