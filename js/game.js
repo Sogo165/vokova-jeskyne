@@ -217,6 +217,7 @@ const Screen = {
   camAnimating: false,
   lastCameraTime: 0,
   cameraLoop: null,
+  openingActive: false,
 
   init() {
     this.canvas = document.getElementById('screen');
@@ -399,7 +400,7 @@ const Screen = {
 
     if (this.hasHud(memory, pointer, width, height)) {
       const hero = this.findHero(memory, pointer, width, height);
-      const crateOverlay = this.hasCrateOverlay(memory, pointer, width, height);
+      const crateOverlay = this.openingActive || this.hasCrateOverlay(memory, pointer, width, height);
       this.drawWorld(memory, pointer, width, height, hero, true, crateOverlay);
       if (this.hasBossBar(memory, pointer, width)) {
         this.drawBossOverlay(memory, pointer, width);
@@ -428,7 +429,12 @@ const Screen = {
         return;
       }
       if (this.lastMemory && this.lastPointer !== undefined) {
-        this.renderTouch(this.lastMemory, this.lastPointer, this.lastWidth, this.lastHeight);
+        try {
+          this.renderTouch(this.lastMemory, this.lastPointer, this.lastWidth, this.lastHeight);
+        } catch (error) {
+          this.stopCameraLoop();
+          return;
+        }
       }
       this.cameraLoop = window.requestAnimationFrame(step);
     };
@@ -437,6 +443,7 @@ const Screen = {
 
   stopCameraLoop() {
     this.camAnimating = false;
+    this.openingActive = false;
     if (this.cameraLoop !== null) {
       window.cancelAnimationFrame(this.cameraLoop);
       this.cameraLoop = null;
@@ -526,7 +533,7 @@ const Screen = {
     }
 
     if (this.camAnimating) {
-      const t = 1 - Math.exp(-dt / 55);
+      const t = 1 - Math.exp(-dt / 40);
       this.camX += (targetX - this.camX) * t;
       this.camY += (targetY - this.camY) * t;
       this.camCols += (targetCols - this.camCols) * t;
@@ -789,6 +796,18 @@ const GameBridge = {
   touchRelease(binding) {
     if (!binding) return;
     this.onKeyUp({ key: binding.key, preventDefault() {} });
+  },
+
+  cameraToOpening() {
+    Screen.openingActive = true;
+    Screen.camAnimating = true;
+    Screen.camMode = 'crate';
+    Screen.lastCameraTime = performance.now();
+    Screen.startCameraLoop();
+  },
+
+  cameraOpeningEnd() {
+    Screen.openingActive = false;
   },
 
   initTouchControls() {
