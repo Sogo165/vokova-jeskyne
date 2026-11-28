@@ -384,18 +384,24 @@ const Screen = {
     ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, this.cssW, this.cssH);
 
-    const hud = this.hasHud(memory, pointer, width, height);
-    const hero = this.findHero(memory, pointer, width, height);
-    const bounds = this.contentBounds(memory, pointer, width, height);
-    const mapLike = bounds && (bounds.width > 150 || bounds.height > 45);
-    const crateOverlay = this.hasCrateOverlay(memory, pointer, width, height);
-
-    if (hud || (hero && mapLike)) {
-      this.drawWorld(memory, pointer, width, height, hero, hud, crateOverlay);
-      if (hud && this.hasBossBar(memory, pointer, width)) {
+    if (this.hasHud(memory, pointer, width, height)) {
+      const hero = this.findHero(memory, pointer, width, height);
+      const crateOverlay = this.hasCrateOverlay(memory, pointer, width, height);
+      this.drawWorld(memory, pointer, width, height, hero, true, crateOverlay);
+      if (this.hasBossBar(memory, pointer, width)) {
         this.drawBossOverlay(memory, pointer, width);
       }
-    } else if (bounds) {
+      return;
+    }
+
+    const bounds = this.contentBounds(memory, pointer, width, height);
+    if (!bounds) return;
+
+    const mapLike = bounds.width > 150 || bounds.height > 45;
+    const hero = mapLike ? this.findHero(memory, pointer, width, height) : null;
+    if (hero) {
+      this.drawWorld(memory, pointer, width, height, hero, false, false);
+    } else {
       this.drawUi(memory, pointer, width, height, bounds);
     }
   },
@@ -463,7 +469,7 @@ const Screen = {
     let focusY = hero ? hero.row : Math.floor(mapH / 2);
 
     const portrait = this.cssW < this.cssH;
-    let visibleCols = Math.min(mapW, portrait ? 40 : 72);
+    let visibleCols = Math.min(mapW, portrait ? 34 : 72);
 
     // Animace otevreni bedny se kresli doprostred obrazovky, ne k hrdinovi.
     if (crateOverlay) {
