@@ -209,6 +209,13 @@ const Screen = {
   dpr: 1,
   fontFamily: '"Cascadia Mono", "Consolas", "DejaVu Sans Mono", monospace',
   glyphRatio: 0.6,
+  camX: 0,
+  camY: 0,
+  camCols: 0,
+  camReady: false,
+  camMode: '',
+  camAnimating: false,
+  lastCameraTime: 0,
 
   init() {
     this.canvas = document.getElementById('screen');
@@ -465,20 +472,50 @@ const Screen = {
     const ctx = this.ctx;
     const mapW = Math.min(width, 200);
     const mapH = Math.min(height, 50);
-    let focusX = hero ? hero.col : Math.floor(mapW / 2);
-    let focusY = hero ? hero.row : Math.floor(mapH / 2);
-
     const portrait = this.cssW < this.cssH;
-    let visibleCols = Math.min(mapW, portrait ? 34 : 72);
 
-    // Animace otevreni bedny se kresli doprostred obrazovky, ne k hrdinovi.
-    if (crateOverlay) {
-      focusX = Math.min(mapW - 1, 100);
-      focusY = Math.min(mapH - 1, 23);
-      visibleCols = Math.min(mapW, 60);
+    const targetCols = Math.min(mapW, crateOverlay ? 60 : (portrait ? 34 : 72));
+    const targetX = crateOverlay ? Math.min(mapW - 1, 100) : (hero ? hero.col : mapW / 2);
+    const targetY = crateOverlay ? Math.min(mapH - 1, 23) : (hero ? hero.row : mapH / 2);
+
+    const now = performance.now();
+    const dt = this.lastCameraTime ? Math.min(80, now - this.lastCameraTime) : 16;
+    this.lastCameraTime = now;
+
+    const mode = crateOverlay ? 'crate' : 'hero';
+    if (!this.camReady) {
+      this.camX = targetX;
+      this.camY = targetY;
+      this.camCols = targetCols;
+      this.camReady = true;
+      this.camMode = mode;
+      this.camAnimating = false;
+    } else if (mode !== this.camMode) {
+      this.camMode = mode;
+      this.camAnimating = true;
     }
 
-    const cellW = this.cssW / visibleCols;
+    if (this.camAnimating) {
+      const t = 1 - Math.exp(-dt / 55);
+      this.camX += (targetX - this.camX) * t;
+      this.camY += (targetY - this.camY) * t;
+      this.camCols += (targetCols - this.camCols) * t;
+      if (Math.abs(targetX - this.camX) < 0.05 &&
+          Math.abs(targetY - this.camY) < 0.05 &&
+          Math.abs(targetCols - this.camCols) < 0.08) {
+        this.camX = targetX;
+        this.camY = targetY;
+        this.camCols = targetCols;
+        this.camAnimating = false;
+      }
+    } else {
+      this.camX = targetX;
+      this.camY = targetY;
+      this.camCols = targetCols;
+    }
+
+    const camCols = Math.max(1, Math.min(mapW, this.camCols));
+    const cellW = this.cssW / camCols;
     const fontPx = cellW / this.glyphRatio;
     const cellH = fontPx * 1.18;
     const hudLayout = hud ? this.getHudLayout(width) : null;
@@ -487,21 +524,36 @@ const Screen = {
     let visibleRows = Math.max(1, Math.floor(mapViewHeight / cellH));
     visibleRows = Math.min(visibleRows, mapH);
 
-    let startX = Math.round(focusX - visibleCols / 2);
-    let startY = Math.round(focusY - visibleRows / 2);
-    startX = Math.max(0, Math.min(mapW - visibleCols, startX));
+    const centerX = camCols >= mapW
+      ? mapW / 2
+      : Math.max(camCols / 2, Math.min(mapW - camCols / 2, this.camX));
+    const centerY = visibleRows >= mapH
+      ? mapH / 2
+      : Math.max(visibleRows / 2, Math.min(mapH - visibleRows / 2, this.camY));
+
+    let startX = centerX - camCols / 2;
+    startX = Math.max(0, Math.min(mapW - camCols, startX));
+    const baseX = Math.floor(startX);
+    const offsetX = (startX - baseX) * cellW;
+    const endX = Math.min(mapW, baseX + Math.ceil(camCols) + 1);
+
+    let startY = centerY - visibleRows / 2;
     startY = Math.max(0, Math.min(mapH - visibleRows, startY));
+    const baseY = Math.floor(startY);
+    const offsetY = (startY - baseY) * cellH;
+    const endY = Math.min(mapH, baseY + visibleRows + 1);
+
     const mapOffsetY = Math.max(0, (mapViewHeight - visibleRows * cellH) / 2);
 
     this.setFont(fontPx);
-    for (let row = startY; row < startY + visibleRows; ++row) {
-      const y = mapOffsetY + (row - startY) * cellH;
-      for (let col = startX; col < startX + visibleCols; ++col) {
+    for (let row = baseY; row < endY; ++row) {
+      const y = mapOffsetY + (row - baseY) * cellH - offsetY;
+      for (let col = baseX; col < endX; ++col) {
         const offset = pointer + (row * width + col) * 8;
         const ch = memory[offset];
         const fg = (memory[offset + 1] << 16) | (memory[offset + 2] << 8) | memory[offset + 3];
         const bg = (memory[offset + 4] << 16) | (memory[offset + 5] << 8) | memory[offset + 6];
-        const x = (col - startX) * cellW;
+        const x = (col - baseX) * cellW - offsetX;
 
         if (bg !== 0) {
           ctx.fillStyle = this.color(bg);
