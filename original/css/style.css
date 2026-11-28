@@ -355,3 +355,18 @@ body.touch-mode.game-started #touchControls {
   .controls { grid-template-columns: 1fr; }
   .frame { padding: 30px 18px 20px; }
 }
+
+
+/* vetsi a vyraznejsi tlacitko obrany + restart/quit */
+.touch-actions { grid-template-columns: repeat(3, var(--touch-size)); }
+.touch-block-btn {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: calc(var(--touch-size) * 1.15);
+  font-size: clamp(11px, 3vw, 15px);
+  font-weight: 700;
+  letter-spacing: .12em;
+  border-width: 2px;
+  border-radius: 8px;
+  background: rgba(89, 242, 255, 0.12);
+}

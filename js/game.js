@@ -794,7 +794,7 @@ const GameBridge = {
       'block':     { key: ' ' },
       'enter':     { key: 'Enter' },
       'inventory': { key: 'i' },
-      'pause':     { key: 'Tab' }
+      'pause': { key: 'Tab' }, 'r': { key: 'r' }, 'q': { key: 'q' }
     };
     return bindings[action] || null;
   },
