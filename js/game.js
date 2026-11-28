@@ -422,7 +422,7 @@ const Screen = {
   },
 
   startCameraLoop() {
-    if (this.cameraLoop !== null || !this.lastMemory) return;
+    if (!this.touchMode || this.cameraLoop !== null || !this.lastMemory) return;
     const step = () => {
       if (!this.camAnimating) {
         this.cameraLoop = null;
@@ -799,6 +799,7 @@ const GameBridge = {
   },
 
   cameraToOpening() {
+    if (!Screen.touchMode) return;
     Screen.openingActive = true;
     Screen.camAnimating = true;
     Screen.camMode = 'crate';
@@ -807,6 +808,7 @@ const GameBridge = {
   },
 
   cameraOpeningEnd() {
+    if (!Screen.touchMode) return;
     Screen.openingActive = false;
   },
 
