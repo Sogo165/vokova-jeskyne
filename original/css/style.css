@@ -248,10 +248,21 @@ kbd {
 }
 
 .credits {
-  margin: 14px 0 0;
-  font-size: 10px;
+  margin: 8px 0 0;
+  font-size: clamp(12px, 2.4vw, 15px);
+  font-weight: 700;
   letter-spacing: .08em;
-  color: #555555;
+  color: #f0f0f0;
+}
+
+.credits::before {
+  content: "[ ";
+  color: #9a9a9a;
+}
+
+.credits::after {
+  content: " ]";
+  color: #9a9a9a;
 }
 
 /* --------------------------------------------------------- dotykové ovládání */
