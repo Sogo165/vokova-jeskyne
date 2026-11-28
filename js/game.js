@@ -202,6 +202,13 @@ const Screen = {
   prevFg: null,
   prevBg: null,
   colorCache: new Map(),
+  touchMode: false,
+  stage: null,
+  cssW: 0,
+  cssH: 0,
+  dpr: 1,
+  fontFamily: '"Cascadia Mono", "Consolas", "DejaVu Sans Mono", monospace',
+  glyphRatio: 0.6,
 
   init() {
     this.canvas = document.getElementById('screen');
@@ -209,9 +216,28 @@ const Screen = {
     // ktery dela barevne (modre/cervene) okraje. Prislusna alpha:true
     // kombinace s CSS cernym pozadim vypada stejne, ale bez barevnych duh.
     this.ctx = this.canvas.getContext('2d', { alpha: true });
+    this.touchMode = document.body.classList.contains('touch-mode');
+
+    if (this.touchMode) {
+      this.stage = document.getElementById('stage');
+      const meter = document.createElement('canvas').getContext('2d');
+      meter.font = '100px ' + this.fontFamily;
+      this.glyphRatio = Math.max(0.4, meter.measureText('M').width / 100);
+
+      this.resizeTouch();
+      if (window.ResizeObserver) {
+        new ResizeObserver(() => this.resizeTouch()).observe(this.stage);
+      } else {
+        window.addEventListener('resize', () => this.resizeTouch());
+      }
+
+      this.ctx.fillStyle = '#000000';
+      this.ctx.fillRect(0, 0, this.cssW, this.cssH);
+      return;
+    }
 
     const fontSize = 16;
-    const font = fontSize + 'px "Cascadia Mono", "Consolas", "DejaVu Sans Mono", monospace';
+    const font = fontSize + 'px ' + this.fontFamily;
     this.ctx.font = font;
     this.cellW = Math.max(7, Math.ceil(this.ctx.measureText('M').width));
     this.cellH = 19;
@@ -233,6 +259,30 @@ const Screen = {
     this.prevBg = new Uint32Array(cells);
   },
 
+  resizeTouch() {
+    if (!this.stage) return;
+    const rect = this.stage.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const pixelWidth = Math.max(1, Math.round(rect.width * dpr));
+    const pixelHeight = Math.max(1, Math.round(rect.height * dpr));
+
+    if (this.canvas.width !== pixelWidth || this.canvas.height !== pixelHeight) {
+      this.canvas.width = pixelWidth;
+      this.canvas.height = pixelHeight;
+    }
+
+    this.cssW = rect.width;
+    this.cssH = rect.height;
+    this.dpr = dpr;
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.ctx.textAlign = 'left';
+    this.ctx.textBaseline = 'middle';
+  },
+
+  setFont(size) {
+    this.ctx.font = size.toFixed(1) + 'px ' + this.fontFamily;
+  },
+
   color(packed) {
     let value = this.colorCache.get(packed);
     if (value !== undefined) return value;
@@ -246,6 +296,11 @@ const Screen = {
 
   renderFrame(memory, pointer, width, height) {
     if (!this.ctx || width !== COLS || height !== ROWS) return;
+
+    if (this.touchMode) {
+      this.renderTouch(memory, pointer, width, height);
+      return;
+    }
 
     const ctx = this.ctx;
     const cellW = this.cellW;
@@ -276,6 +331,260 @@ const Screen = {
       if (ch !== 32) {
         ctx.fillStyle = this.color(fg);
         ctx.fillText(String.fromCharCode(ch), x, y + 1);
+      }
+    }
+  },
+
+  hasHud(memory, pointer, width, height) {
+    if (height < 56) return false;
+    let text = '';
+    for (let row = 51; row <= 54; ++row) {
+      for (let col = 0; col < Math.min(width, 80); ++col) {
+        text += String.fromCharCode(memory[pointer + (row * width + col) * 8]);
+      }
+    }
+    return text.indexOf('Svet [') !== -1 || text.indexOf('HP:') !== -1;
+  },
+
+  findHero(memory, pointer, width, height) {
+    const rows = Math.min(height, 50);
+    for (let row = 0; row < rows; ++row) {
+      for (let col = 0; col < width; ++col) {
+        if (memory[pointer + (row * width + col) * 8] === 72) {
+          return { col, row };
+        }
+      }
+    }
+    return null;
+  },
+
+  contentBounds(memory, pointer, width, height) {
+    let minX = width, minY = height, maxX = -1, maxY = -1;
+    for (let row = 0; row < height; ++row) {
+      for (let col = 0; col < width; ++col) {
+        const offset = pointer + (row * width + col) * 8;
+        const ch = memory[offset];
+        const bg = (memory[offset + 4] << 16) | (memory[offset + 5] << 8) | memory[offset + 6];
+        if (ch !== 32 || bg !== 0) {
+          if (col < minX) minX = col;
+          if (col > maxX) maxX = col;
+          if (row < minY) minY = row;
+          if (row > maxY) maxY = row;
+        }
+      }
+    }
+    if (maxX < minX || maxY < minY) return null;
+    return { minX, minY, maxX, maxY, width: maxX - minX + 1, height: maxY - minY + 1 };
+  },
+
+  renderTouch(memory, pointer, width, height) {
+    if (!this.cssW || !this.cssH) this.resizeTouch();
+
+    const ctx = this.ctx;
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, this.cssW, this.cssH);
+
+    const hud = this.hasHud(memory, pointer, width, height);
+    const hero = this.findHero(memory, pointer, width, height);
+    const bounds = this.contentBounds(memory, pointer, width, height);
+    const mapLike = bounds && (bounds.width > 150 || bounds.height > 45);
+    const crateOverlay = this.hasCrateOverlay(memory, pointer, width, height);
+
+    if (hud || (hero && mapLike)) {
+      this.drawWorld(memory, pointer, width, height, hero, hud, crateOverlay);
+      if (hud && this.hasBossBar(memory, pointer, width)) {
+        this.drawBossOverlay(memory, pointer, width);
+      }
+    } else if (bounds) {
+      this.drawUi(memory, pointer, width, height, bounds);
+    }
+  },
+
+  hasCrateOverlay(memory, pointer, width, height) {
+    const firstRow = 18;
+    const lastRow = Math.min(height - 1, 30);
+    for (let row = firstRow; row <= lastRow; ++row) {
+      let text = '';
+      for (let col = 0; col < width; ++col) {
+        text += String.fromCharCode(memory[pointer + (row * width + col) * 8]);
+      }
+      if (text.indexOf('OTEVRAM BEDNU') !== -1 || text.indexOf('STISKNI LIBOVOLNOU') !== -1) {
+        return true;
+      }
+    }
+    return false;
+  },
+
+  hasBossBar(memory, pointer, width) {
+    let text = '';
+    for (let col = 0; col < width; ++col) {
+      text += String.fromCharCode(memory[pointer + (1 * width + col) * 8]);
+    }
+    return text.indexOf('General VOK') !== -1;
+  },
+
+  drawBossOverlay(memory, pointer, width) {
+    const ctx = this.ctx;
+    const cols = Math.min(width, 60);
+    const cellW = this.cssW / cols;
+    const fontPx = cellW / this.glyphRatio;
+    const cellH = fontPx * 1.25;
+    const top = 4;
+
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.8)';
+    ctx.fillRect(0, top, this.cssW, cellH * 2 + 4);
+    this.setFont(fontPx);
+
+    const firstCol = Math.max(0, Math.min(width - cols, 100 - Math.floor(cols / 2)));
+    for (let row = 1; row <= 2; ++row) {
+      const y = top + (row - 1) * cellH + cellH / 2 + 2;
+      for (let col = firstCol; col < firstCol + cols; ++col) {
+        const offset = pointer + (row * width + col) * 8;
+        const ch = memory[offset];
+        if (ch === 32) continue;
+        const fg = (memory[offset + 1] << 16) | (memory[offset + 2] << 8) | memory[offset + 3];
+        const bg = (memory[offset + 4] << 16) | (memory[offset + 5] << 8) | memory[offset + 6];
+        const x = (col - firstCol) * cellW;
+        if (bg !== 0) {
+          ctx.fillStyle = this.color(bg);
+          ctx.fillRect(x, y - cellH / 2, cellW + 0.5, cellH + 0.5);
+        }
+        ctx.fillStyle = this.color(fg);
+        ctx.fillText(String.fromCharCode(ch), x, y);
+      }
+    }
+  },
+
+  drawWorld(memory, pointer, width, height, hero, hud, crateOverlay) {
+    const ctx = this.ctx;
+    const mapW = Math.min(width, 200);
+    const mapH = Math.min(height, 50);
+    let focusX = hero ? hero.col : Math.floor(mapW / 2);
+    let focusY = hero ? hero.row : Math.floor(mapH / 2);
+
+    const portrait = this.cssW < this.cssH;
+    let visibleCols = Math.min(mapW, portrait ? 40 : 72);
+
+    // Animace otevreni bedny se kresli doprostred obrazovky, ne k hrdinovi.
+    if (crateOverlay) {
+      focusX = Math.min(mapW - 1, 100);
+      focusY = Math.min(mapH - 1, 23);
+      visibleCols = Math.min(mapW, 60);
+    }
+
+    const cellW = this.cssW / visibleCols;
+    const fontPx = cellW / this.glyphRatio;
+    const cellH = fontPx * 1.18;
+    const hudLayout = hud ? this.getHudLayout(width) : null;
+    const mapViewHeight = this.cssH - (hudLayout ? hudLayout.height : 0);
+
+    let visibleRows = Math.max(1, Math.floor(mapViewHeight / cellH));
+    visibleRows = Math.min(visibleRows, mapH);
+
+    let startX = Math.round(focusX - visibleCols / 2);
+    let startY = Math.round(focusY - visibleRows / 2);
+    startX = Math.max(0, Math.min(mapW - visibleCols, startX));
+    startY = Math.max(0, Math.min(mapH - visibleRows, startY));
+    const mapOffsetY = Math.max(0, (mapViewHeight - visibleRows * cellH) / 2);
+
+    this.setFont(fontPx);
+    for (let row = startY; row < startY + visibleRows; ++row) {
+      const y = mapOffsetY + (row - startY) * cellH;
+      for (let col = startX; col < startX + visibleCols; ++col) {
+        const offset = pointer + (row * width + col) * 8;
+        const ch = memory[offset];
+        const fg = (memory[offset + 1] << 16) | (memory[offset + 2] << 8) | memory[offset + 3];
+        const bg = (memory[offset + 4] << 16) | (memory[offset + 5] << 8) | memory[offset + 6];
+        const x = (col - startX) * cellW;
+
+        if (bg !== 0) {
+          ctx.fillStyle = this.color(bg);
+          ctx.fillRect(x, y, cellW + 0.5, cellH + 0.5);
+        }
+        if (ch !== 32) {
+          ctx.fillStyle = this.color(fg);
+          ctx.fillText(String.fromCharCode(ch), x, y + cellH / 2);
+        }
+      }
+    }
+
+    if (hud) this.drawHud(memory, pointer, width, height);
+  },
+
+  getHudLayout(width) {
+    const cols = Math.min(width, this.cssW > 620 ? 120 : 56);
+    const cellW = this.cssW / cols;
+    const fontPx = cellW / this.glyphRatio;
+    const cellH = fontPx * 1.25;
+    return { cols, cellW, fontPx, cellH, height: 5 * cellH };
+  },
+
+  drawHud(memory, pointer, width, height) {
+    const ctx = this.ctx;
+    const hudStartRow = 51;
+    const layout = this.getHudLayout(width);
+    const top = this.cssH - layout.height;
+
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.9)';
+    ctx.fillRect(0, top, this.cssW, layout.height);
+    ctx.fillStyle = 'rgba(89, 242, 255, 0.2)';
+    ctx.fillRect(0, top, this.cssW, 1);
+
+    this.setFont(layout.fontPx);
+    for (let row = 0; row < 5; ++row) {
+      const y = top + row * layout.cellH + layout.cellH / 2;
+      for (let col = 0; col < layout.cols; ++col) {
+        const offset = pointer + ((hudStartRow + row) * width + col) * 8;
+        const ch = memory[offset];
+        if (ch === 32) continue;
+        const fg = (memory[offset + 1] << 16) | (memory[offset + 2] << 8) | memory[offset + 3];
+        const bg = (memory[offset + 4] << 16) | (memory[offset + 5] << 8) | memory[offset + 6];
+        const x = col * layout.cellW;
+
+        if (bg !== 0) {
+          ctx.fillStyle = this.color(bg);
+          ctx.fillRect(x, y - layout.cellH / 2, layout.cellW + 0.5, layout.cellH + 0.5);
+        }
+        ctx.fillStyle = this.color(fg);
+        ctx.fillText(String.fromCharCode(ch), x, y);
+      }
+    }
+  },
+
+  drawUi(memory, pointer, width, height, bounds) {
+    const ctx = this.ctx;
+    const padding = 1;
+    const minX = Math.max(0, bounds.minX - padding);
+    const maxX = Math.min(width - 1, bounds.maxX + padding);
+    const minY = Math.max(0, bounds.minY - padding);
+    const maxY = Math.min(height - 1, bounds.maxY + padding);
+    const cols = maxX - minX + 1;
+    const rows = maxY - minY + 1;
+
+    const cellH = Math.min(this.cssW / (cols * this.glyphRatio), this.cssH / rows);
+    const cellW = cellH * this.glyphRatio;
+    const fontPx = cellH * 0.92;
+    const originX = (this.cssW - cols * cellW) / 2;
+    const originY = (this.cssH - rows * cellH) / 2;
+
+    this.setFont(fontPx);
+    for (let row = minY; row <= maxY; ++row) {
+      const y = originY + (row - minY) * cellH + cellH / 2;
+      for (let col = minX; col <= maxX; ++col) {
+        const offset = pointer + (row * width + col) * 8;
+        const ch = memory[offset];
+        const fg = (memory[offset + 1] << 16) | (memory[offset + 2] << 8) | memory[offset + 3];
+        const bg = (memory[offset + 4] << 16) | (memory[offset + 5] << 8) | memory[offset + 6];
+        const x = originX + (col - minX) * cellW;
+
+        if (bg !== 0) {
+          ctx.fillStyle = this.color(bg);
+          ctx.fillRect(x, y - cellH / 2, cellW + 0.5, cellH + 0.5);
+        }
+        if (ch !== 32) {
+          ctx.fillStyle = this.color(fg);
+          ctx.fillText(String.fromCharCode(ch), x, y);
+        }
       }
     }
   }
@@ -458,6 +767,7 @@ const GameBridge = {
   },
 
   init() {
+    if (this.isTouchDevice()) document.body.classList.add('touch-mode');
     Screen.init();
     this.initTouchControls();
 
