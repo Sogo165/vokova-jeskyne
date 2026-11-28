@@ -879,9 +879,9 @@ const GameBridge = {
       '<div class="panel">' +
       '<div class="frame">' +
       '<div class="logo">VOKova jeskyně</div>' +
-      '<p class="tagline">Hra byla ukončena.</p>' +
+      '<p class="tagline">Hra byla ukoncena.</p>' +
       '<button id="reloadBtn" type="button">Hrát znovu</button>' +
-      '<p class="status">Rozehraná pozice zůstává uložená v tomto prohlížeči.</p>' +
+      '<p class="status">Rozehrana pozice zustava ulozena v tomto prohlizeci.</p>' +
       '</div>' +
       '</div>';
     const reload = document.getElementById('reloadBtn');
@@ -905,7 +905,7 @@ const GameBridge = {
     Module.onRuntimeInitialized = () => {
       startButton.disabled = false;
       startButton.textContent = 'Spustit hru';
-      if (status) status.textContent = 'Připraveno';
+      if (status) status.textContent = 'Pripraveno';
     };
 
     Module.setStatus = (text) => {
@@ -937,7 +937,7 @@ const GameBridge = {
     muteButton.addEventListener('click', () => {
       Audio.init();
       Audio.setMuted(!Audio.muted);
-      muteButton.textContent = Audio.muted ? '🔇' : '🔊';
+      muteButton.textContent = Audio.muted ? '[TICHO]' : '[ZVUK]';
       muteButton.blur();
     });
   }
