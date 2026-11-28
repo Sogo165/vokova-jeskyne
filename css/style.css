@@ -247,6 +247,13 @@ kbd {
   border-color: var(--ink);
 }
 
+.credits {
+  margin: 14px 0 0;
+  font-size: 10px;
+  letter-spacing: .08em;
+  color: #555555;
+}
+
 /* --------------------------------------------------------- dotykové ovládání */
 #touchControls {
   position: fixed;
