@@ -713,6 +713,8 @@ const GameBridge = {
     ArrowRight: 77
   },
 
+  movementCodes: new Set([87, 65, 83, 68, 119, 97, 115, 100]),
+
   onKeyDown(event) {
     if (!this.started) return;
 
@@ -742,13 +744,22 @@ const GameBridge = {
 
     if (key === ' ') this.held.add(32);
 
+    const lowerKey = key.length === 1 ? key.toLowerCase() : '';
+    const isMovement = lowerKey === 'w' || lowerKey === 'a' || lowerKey === 's' || lowerKey === 'd';
+
     // Auto-repeat: omezit, aby se fronta nezahlcovala (hra stejne ma cooldowny).
     if (event.repeat) {
       const now = performance.now();
-      if (now - (this.lastRepeat[key] || 0) < 70) return;
+      const repeatGap = isArrow ? 160 : 70;
+      if (now - (this.lastRepeat[key] || 0) < repeatGap) return;
       this.lastRepeat[key] = now;
       // Drzeni mezerniku slouzi k blokovani, do fronty ho neposilame.
       if (key === ' ') return;
+    }
+
+    // Novy smer pohybu ma prednost: zahodit jeste nezpracovane kroky.
+    if (isMovement) {
+      this.keyQueue = this.keyQueue.filter((queued) => !this.movementCodes.has(queued));
     }
 
     if (isArrow) {
