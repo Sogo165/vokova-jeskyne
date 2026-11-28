@@ -233,6 +233,25 @@ kbd {
   color: #41545c;
 }
 
+.version-link-wrap {
+  margin: 12px 0 0;
+}
+
+.version-link {
+  display: inline-block;
+  color: var(--cyan);
+  font-size: 12px;
+  letter-spacing: .04em;
+  text-decoration: none;
+  border-bottom: 1px solid rgba(89, 242, 255, 0.35);
+  padding-bottom: 1px;
+}
+
+.version-link:hover {
+  color: #ffffff;
+  border-color: var(--cyan);
+}
+
 @keyframes rise {
   from { opacity: 0; transform: translateY(14px); }
   to   { opacity: 1; transform: none; }
