@@ -216,6 +216,7 @@ const Screen = {
   camMode: '',
   camAnimating: false,
   lastCameraTime: 0,
+  cameraLoop: null,
 
   init() {
     this.canvas = document.getElementById('screen');
@@ -303,6 +304,11 @@ const Screen = {
 
   renderFrame(memory, pointer, width, height) {
     if (!this.ctx || width !== COLS || height !== ROWS) return;
+
+    this.lastMemory = memory;
+    this.lastPointer = pointer;
+    this.lastWidth = width;
+    this.lastHeight = height;
 
     if (this.touchMode) {
       this.renderTouch(memory, pointer, width, height);
@@ -409,7 +415,31 @@ const Screen = {
     if (hero) {
       this.drawWorld(memory, pointer, width, height, hero, false, false);
     } else {
+      this.stopCameraLoop();
       this.drawUi(memory, pointer, width, height, bounds);
+    }
+  },
+
+  startCameraLoop() {
+    if (this.cameraLoop !== null || !this.lastMemory) return;
+    const step = () => {
+      if (!this.camAnimating) {
+        this.cameraLoop = null;
+        return;
+      }
+      if (this.lastMemory && this.lastPointer !== undefined) {
+        this.renderTouch(this.lastMemory, this.lastPointer, this.lastWidth, this.lastHeight);
+      }
+      this.cameraLoop = window.requestAnimationFrame(step);
+    };
+    this.cameraLoop = window.requestAnimationFrame(step);
+  },
+
+  stopCameraLoop() {
+    this.camAnimating = false;
+    if (this.cameraLoop !== null) {
+      window.cancelAnimationFrame(this.cameraLoop);
+      this.cameraLoop = null;
     }
   },
 
@@ -513,6 +543,8 @@ const Screen = {
       this.camY = targetY;
       this.camCols = targetCols;
     }
+
+    if (this.camAnimating) this.startCameraLoop();
 
     const camCols = Math.max(1, Math.min(mapW, this.camCols));
     const cellW = this.cssW / camCols;
