@@ -18,11 +18,27 @@ const Audio = {
   loading: new Map(),
   musicEl: null,
   bossEl: null,
+  musicGain: null,
+  bossGain: null,
   currentMusic: '',
   currentBoss: '',
   musicVolume: 0.5,
   bossVolume: 0.5,
   muted: false,
+
+  // Zmerena hlasitost (EBU R128) jednotlivych skladeb. Skladby se silne lisi
+  // (ambientni hudba je az o 15 dB tissi), proto je srovnavame na stejnou
+  // uroven. Zesílení pres 1.0 resi GainNode, ne volume elementu.
+  musicTrackGain: {
+    music_intro: 2.63,
+    music_dungeon: 2.00,
+    music_forest: 7.33,
+    music_final: 6.17,
+    music_boss: 3.94,
+    music_outro: 1.60
+  },
+
+  gains: new Map(),
 
   init() {
     if (this.ctx) return;
@@ -37,12 +53,27 @@ const Audio = {
     this.musicEl = new window.Audio();
     this.musicEl.loop = true;
     this.musicEl.preload = 'auto';
-    this.musicEl.volume = this.effective(this.musicVolume);
+    this.musicEl.volume = 1;
 
     this.bossEl = new window.Audio();
     this.bossEl.loop = true;
     this.bossEl.preload = 'auto';
-    this.bossEl.volume = this.effective(this.bossVolume);
+    this.bossEl.volume = 1;
+
+    // Hudba hraje pres GainNode, aby slo tiche skladby zesilit i nad 1.0.
+    try {
+      this.musicGain = this.ctx.createGain();
+      this.ctx.createMediaElementSource(this.musicEl).connect(this.musicGain);
+      this.musicGain.connect(this.masterGain);
+
+      this.bossGain = this.ctx.createGain();
+      this.ctx.createMediaElementSource(this.bossEl).connect(this.bossGain);
+      this.bossGain.connect(this.masterGain);
+    } catch (error) {
+      this.musicGain = null;
+      this.bossGain = null;
+      console.warn('[VOK] hudbu nejde zapojit pres GainNode: ' + error.message);
+    }
 
     this.preloadInBackground();
   },
@@ -87,6 +118,7 @@ const Audio = {
       })
       .then((data) => this.ctx.decodeAudioData(data))
       .then((buffer) => {
+        this.gains.set(key, this.computeGain(key, buffer));
         this.buffers.set(key, buffer);
         return buffer;
       })
@@ -100,11 +132,46 @@ const Audio = {
     return promise;
   },
 
-  playBuffer(buffer, volume) {
+  // Cilova hlasitost zvuku podle kategorie (RMS v dBFS).
+  sfxTargetDb(key) {
+    if (key.indexOf('_step') !== -1) return -40;
+    if (key === 'loot_tick') return -36;
+    if (key === 'game_over' || key.indexOf('_death') !== -1 ||
+        key.indexOf('boss_') === 0 || key.indexOf('_boss_') !== -1) return -26;
+    return -30;
+  },
+
+  // Zmeri RMS nahraneho zvuku a vrati zesileni, ktere ho srovna na cilovou
+  // uroven. Strop -3 dBFS brani pretizeni u kratkych impulzu.
+  computeGain(key, buffer) {
+    const data = buffer.getChannelData(0);
+    const step = Math.max(1, Math.floor(data.length / 20000));
+    let sum = 0;
+    let count = 0;
+    let peak = 0;
+
+    for (let i = 0; i < data.length; i += step) {
+      const value = data[i];
+      sum += value * value;
+      count++;
+      const absolute = value < 0 ? -value : value;
+      if (absolute > peak) peak = absolute;
+    }
+
+    const rms = Math.sqrt(sum / Math.max(1, count));
+    if (!rms || !isFinite(rms)) return 1;
+
+    const target = Math.pow(10, this.sfxTargetDb(key) / 20);
+    const peakLimit = Math.pow(10, -3 / 20) / Math.max(peak, 1e-6);
+    return Math.max(0.3, Math.min(target / rms, peakLimit, 8));
+  },
+
+  playBuffer(buffer, volume, key) {
     if (!this.ctx || !this.masterGain) return;
+    const normalization = this.gains.get(key) || 1;
     const source = this.ctx.createBufferSource();
     const gain = this.ctx.createGain();
-    gain.gain.value = Math.max(0, Math.min(1, volume));
+    gain.gain.value = Math.max(0, Math.min(4, volume * normalization));
     source.buffer = buffer;
     source.connect(gain);
     gain.connect(this.masterGain);
@@ -117,13 +184,29 @@ const Audio = {
     if (!this.has(key)) return;
     const buffer = this.buffers.get(key);
     if (buffer) {
-      this.playBuffer(buffer, volume);
+      this.playBuffer(buffer, volume, key);
       return;
     }
     // Prvni prehrati daneho zvuku: nacteme ho a prehrajeme, jakmile bude ready.
     this.load(key).then((loaded) => {
-      if (loaded) this.playBuffer(loaded, volume);
+      if (loaded) this.playBuffer(loaded, volume, key);
     });
+  },
+
+  trackGain(name) {
+    return this.musicTrackGain[name] || 1.6;
+  },
+
+  applyMusicVolume() {
+    const volume = this.muted ? 0 : Math.max(0, this.musicVolume * this.trackGain(this.currentMusic));
+    if (this.musicGain) this.musicGain.gain.value = volume;
+    else if (this.musicEl) this.musicEl.volume = Math.min(1, volume);
+  },
+
+  applyBossVolume() {
+    const volume = this.muted ? 0 : Math.max(0, this.bossVolume * this.trackGain(this.currentBoss));
+    if (this.bossGain) this.bossGain.gain.value = volume;
+    else if (this.bossEl) this.bossEl.volume = Math.min(1, volume);
   },
 
   playMusic(file, volume) {
@@ -132,13 +215,13 @@ const Audio = {
     this.musicVolume = volume;
 
     if (this.currentMusic === name && !this.musicEl.paused) {
-      this.musicEl.volume = this.effective(volume);
+      this.applyMusicVolume();
       return;
     }
 
     this.currentMusic = name;
     this.musicEl.src = this.url(name);
-    this.musicEl.volume = this.effective(volume);
+    this.applyMusicVolume();
     this.musicEl.play().catch(() => {});
   },
 
@@ -148,13 +231,13 @@ const Audio = {
     this.bossVolume = volume;
 
     if (this.currentBoss === name && !this.bossEl.paused) {
-      this.bossEl.volume = this.effective(volume);
+      this.applyBossVolume();
       return;
     }
 
     this.currentBoss = name;
     this.bossEl.src = this.url(name);
-    this.bossEl.volume = this.effective(volume);
+    this.applyBossVolume();
     this.bossEl.play().catch(() => {});
   },
 
@@ -168,8 +251,8 @@ const Audio = {
   setMuted(muted) {
     this.muted = muted;
     if (this.masterGain) this.masterGain.gain.value = muted ? 0 : 1;
-    if (this.musicEl) this.musicEl.volume = this.effective(this.musicVolume);
-    if (this.bossEl) this.bossEl.volume = this.effective(this.bossVolume);
+    this.applyMusicVolume();
+    this.applyBossVolume();
   },
 
   pauseAll() {
@@ -646,6 +729,45 @@ const Screen = {
         ctx.fillText(String.fromCharCode(ch), x, y);
       }
     }
+
+    this.drawHudTime(memory, pointer, width, layout);
+  },
+
+  // Na uzke obrazovce se do HUD vejde jen levy kus radku, takze cas hry
+  // dokreslime doprava, aby byl videt i na telefonu.
+  drawHudTime(memory, pointer, width, layout) {
+    const row = 52;
+    let text = '';
+    for (let col = 0; col < width; ++col) {
+      text += String.fromCharCode(memory[pointer + (row * width + col) * 8]);
+    }
+
+    const start = text.indexOf('CAS ');
+    if (start < 0 || start < layout.cols) return;
+
+    let end = start + 4;
+    while (end < text.length && /[0-9:]/.test(text[end])) end++;
+    const length = end - start;
+    if (length <= 4) return;
+
+    const ctx = this.ctx;
+    const cellW = layout.cellW;
+    const cellH = layout.cellH;
+    const x0 = this.cssW - length * cellW - cellW;
+    const y = this.cssH - layout.height + (row - 51) * cellH + cellH / 2;
+
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(x0, y - cellH / 2, length * cellW + cellW, cellH);
+    this.setFont(layout.fontPx);
+
+    for (let i = 0; i < length; ++i) {
+      const offset = pointer + (row * width + (start + i)) * 8;
+      const ch = memory[offset];
+      if (ch === 32) continue;
+      const fg = (memory[offset + 1] << 16) | (memory[offset + 2] << 8) | memory[offset + 3];
+      ctx.fillStyle = this.color(fg);
+      ctx.fillText(String.fromCharCode(ch), x0 + i * cellW, y);
+    }
   },
 
   drawUi(memory, pointer, width, height, bounds) {
@@ -691,6 +813,9 @@ const Screen = {
 const GameBridge = {
   keyQueue: [],
   held: new Set(),
+  heldMoves: [],
+  moveRepeatTimer: null,
+  moveRepeatMs: 90,
   started: false,
   ended: false,
   lastRepeat: Object.create(null),
@@ -714,6 +839,43 @@ const GameBridge = {
   },
 
   movementCodes: new Set([87, 65, 83, 68, 119, 97, 115, 100]),
+
+  moveCode(key) {
+    const codes = { w: 119, a: 97, s: 115, d: 100 };
+    return codes[key] || 0;
+  },
+
+  currentMoveKey() {
+    return this.heldMoves.length ? this.heldMoves[this.heldMoves.length - 1] : '';
+  },
+
+  // Drzeni smeru posila kroky vlastnim tempem, takze chozeni je plynule
+  // hned od prvniho stisku - bez prodlevy auto-repeatu operacniho systemu.
+  startMoveRepeat() {
+    if (this.moveRepeatTimer !== null) return;
+    this.moveRepeatTimer = window.setInterval(() => {
+      const key = this.currentMoveKey();
+      if (!key) {
+        this.stopMoveRepeat();
+        return;
+      }
+      const code = this.moveCode(key);
+      this.keyQueue = this.keyQueue.filter((queued) => !this.movementCodes.has(queued));
+      this.push(code);
+    }, this.moveRepeatMs);
+  },
+
+  stopMoveRepeat() {
+    if (this.moveRepeatTimer !== null) {
+      window.clearInterval(this.moveRepeatTimer);
+      this.moveRepeatTimer = null;
+    }
+  },
+
+  clearHeldMoves() {
+    this.heldMoves = [];
+    this.stopMoveRepeat();
+  },
 
   onKeyDown(event) {
     if (!this.started) return;
@@ -747,6 +909,25 @@ const GameBridge = {
     const lowerKey = key.length === 1 ? key.toLowerCase() : '';
     const isMovement = lowerKey === 'w' || lowerKey === 'a' || lowerKey === 's' || lowerKey === 'd';
 
+    if (isMovement) {
+      if (event.repeat) return; // opakovani resi startMoveRepeat()
+
+      if (this.heldMoves.indexOf(lowerKey) === -1) this.heldMoves.push(lowerKey);
+
+      // Novy smer pohybu ma prednost: zahodit jeste nezpracovane kroky.
+      this.keyQueue = this.keyQueue.filter((queued) => !this.movementCodes.has(queued));
+      this.push(code);
+      this.startMoveRepeat();
+      return;
+    }
+
+    // Otevreni menu/inventare prerusuje rozchozeny pohyb, aby klavesy
+    // nezacaly ovladat seznam misto hry.
+    if (key === 'Tab' || key === 'Escape' || key === 'Enter' ||
+        lowerKey === 'i' || lowerKey === 'p' || lowerKey === 'q') {
+      this.clearHeldMoves();
+    }
+
     // Auto-repeat: omezit, aby se fronta nezahlcovala (hra stejne ma cooldowny).
     if (event.repeat) {
       const now = performance.now();
@@ -755,11 +936,6 @@ const GameBridge = {
       this.lastRepeat[key] = now;
       // Drzeni mezerniku slouzi k blokovani, do fronty ho neposilame.
       if (key === ' ') return;
-    }
-
-    // Novy smer pohybu ma prednost: zahodit jeste nezpracovane kroky.
-    if (isMovement) {
-      this.keyQueue = this.keyQueue.filter((queued) => !this.movementCodes.has(queued));
     }
 
     if (isArrow) {
@@ -772,6 +948,17 @@ const GameBridge = {
 
   onKeyUp(event) {
     if (event.key === ' ') this.held.delete(32);
+
+    const lowerKey = event.key.length === 1 ? event.key.toLowerCase() : '';
+    if (lowerKey === 'w' || lowerKey === 'a' || lowerKey === 's' || lowerKey === 'd') {
+      const index = this.heldMoves.indexOf(lowerKey);
+      if (index !== -1) this.heldMoves.splice(index, 1);
+      if (!this.heldMoves.length) {
+        this.stopMoveRepeat();
+        // Po pusteni klavesy uz nechceme dohrat nahromadene kroky.
+        this.keyQueue = this.keyQueue.filter((queued) => !this.movementCodes.has(queued));
+      }
+    }
   },
 
   isTouchDevice() {
@@ -783,10 +970,10 @@ const GameBridge = {
 
   touchBinding(action) {
     const bindings = {
-      'w': { key: 'w', repeat: 170 },
-      'a': { key: 'a', repeat: 170 },
-      's': { key: 's', repeat: 170 },
-      'd': { key: 'd', repeat: 170 },
+      'w': { key: 'w' },
+      'a': { key: 'a' },
+      's': { key: 's' },
+      'd': { key: 'd' },
       'attack-up':    { key: 'ArrowUp', repeat: 300 },
       'attack-down':  { key: 'ArrowDown', repeat: 300 },
       'attack-left':  { key: 'ArrowLeft', repeat: 300 },
@@ -895,7 +1082,10 @@ const GameBridge = {
 
     window.addEventListener('keydown', (event) => this.onKeyDown(event), { passive: false });
     window.addEventListener('keyup', (event) => this.onKeyUp(event));
-    window.addEventListener('blur', () => this.held.clear());
+    window.addEventListener('blur', () => {
+      this.held.clear();
+      this.clearHeldMoves();
+    });
     window.addEventListener('contextmenu', (event) => event.preventDefault());
 
     const overlay = document.getElementById('overlay');
