@@ -814,6 +814,7 @@ const GameBridge = {
   keyQueue: [],
   held: new Set(),
   heldMoves: [],
+  moveDownAt: Object.create(null),
   moveRepeatTimer: null,
   moveRepeatMs: 90,
   started: false,
@@ -874,6 +875,7 @@ const GameBridge = {
 
   clearHeldMoves() {
     this.heldMoves = [];
+    this.moveDownAt = Object.create(null);
     this.stopMoveRepeat();
   },
 
@@ -913,6 +915,7 @@ const GameBridge = {
       if (event.repeat) return; // opakovani resi startMoveRepeat()
 
       if (this.heldMoves.indexOf(lowerKey) === -1) this.heldMoves.push(lowerKey);
+      this.moveDownAt[lowerKey] = performance.now();
 
       // Novy smer pohybu ma prednost: zahodit jeste nezpracovane kroky.
       this.keyQueue = this.keyQueue.filter((queued) => !this.movementCodes.has(queued));
@@ -953,10 +956,17 @@ const GameBridge = {
     if (lowerKey === 'w' || lowerKey === 'a' || lowerKey === 's' || lowerKey === 'd') {
       const index = this.heldMoves.indexOf(lowerKey);
       if (index !== -1) this.heldMoves.splice(index, 1);
+
+      // Rychly tap musi zustat ve fronte, aby se krok neztratil. U delsiho
+      // drzeni naopak zahodime dohrávající se kroky, aby se hrdina hned zastavil.
+      const heldFor = performance.now() - (this.moveDownAt[lowerKey] || performance.now());
+      delete this.moveDownAt[lowerKey];
+
       if (!this.heldMoves.length) {
         this.stopMoveRepeat();
-        // Po pusteni klavesy uz nechceme dohrat nahromadene kroky.
-        this.keyQueue = this.keyQueue.filter((queued) => !this.movementCodes.has(queued));
+        if (heldFor > 150) {
+          this.keyQueue = this.keyQueue.filter((queued) => !this.movementCodes.has(queued));
+        }
       }
     }
   },
